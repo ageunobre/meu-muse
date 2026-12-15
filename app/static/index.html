@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meu Muse</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --borda:#2a2f3a; --txt:#e8eaf0; --sub:#9aa3b2; --azul:#4f8cff; --verde:#2fbf71; --verm:#e5484d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 20px; border-bottom:1px solid var(--borda); display:flex; gap:12px; align-items:center; }
+  header h1 { font-size:18px; margin:0; }
+  #status { font-size:13px; color:var(--sub); }
+  main { display:grid; grid-template-columns: 1fr 1fr; gap:16px; padding:16px; height:calc(100vh - 56px); }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; height:auto; } }
+  .painel { background:var(--card); border:1px solid var(--borda); border-radius:12px; display:flex; flex-direction:column; min-height:0; }
+  #chat { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:8px; }
+  .msg { padding:10px 12px; border-radius:10px; white-space:pre-wrap; line-height:1.4; max-width:92%; font-size:14px; }
+  .voce { background:var(--azul); align-self:flex-end; }
+  .agente { background:#222733; }
+  .acao { background:transparent; color:var(--sub); font-family:ui-monospace,monospace; font-size:12px; padding:2px 4px; }
+  #aprovacao { display:none; margin:0 14px 10px; padding:12px; border:1px solid #f5a524; border-radius:10px; background:#2a2312; }
+  #aprovacao p { margin:0 0 10px; }
+  form { display:flex; gap:8px; padding:12px; border-top:1px solid var(--borda); }
+  textarea { flex:1; resize:none; height:48px; background:#0f1115; color:var(--txt); border:1px solid var(--borda); border-radius:8px; padding:10px; font:inherit; }
+  button { border:0; border-radius:8px; padding:0 16px; font-weight:600; cursor:pointer; color:white; background:var(--azul); min-height:40px; }
+  .ok { background:var(--verde); } .nao { background:var(--verm); }
+  #tela { flex:1; overflow:auto; padding:10px; display:flex; align-items:flex-start; justify-content:center; }
+  #tela img { max-width:100%; border-radius:8px; border:1px solid var(--borda); }
+  .vazio { color:var(--sub); margin:auto; text-align:center; }
+  #memoria { display:none; position:fixed; top:64px; right:16px; width:min(420px, calc(100vw - 32px)); max-height:70vh; overflow:auto; background:var(--card); border:1px solid var(--borda); border-radius:12px; padding:14px; z-index:10; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  #memoria h2 { font-size:15px; margin:0 0 4px; }
+  #memoria .ajuda { font-size:12px; color:var(--sub); margin:0 0 10px; }
+  .mem { display:flex; gap:8px; align-items:flex-start; padding:8px 0; border-top:1px solid var(--borda); font-size:14px; }
+  .mem span { flex:1; }
+  .mem button { background:transparent; color:var(--sub); padding:0 6px; min-height:24px; }
+  .mem button:hover { color:var(--verm); }
+  #mem-form { padding:10px 0 0; border:0; }
+  #mem-form input { flex:1; background:#0f1115; color:var(--txt); border:1px solid var(--borda); border-radius:8px; padding:8px; font:inherit; }
+</style>
+</head>
+<body>
+<header><h1>🤖 Meu Muse</h1><span id="status">pronto</span>
+  <button id="btn-mem" style="margin-left:auto;background:#2a2f3a">🧠 Memória</button>
+  <button id="nova" style="background:#2a2f3a">Nova tarefa</button>
+  <a href="/logout" title="Sair" style="color:var(--sub);font-size:13px;text-decoration:none;padding:0 4px">Sair</a></header>
+<div id="memoria">
+  <h2>🧠 O que o Muse sabe sobre você</h2>
+  <p class="ajuda">Ele usa isso em todas as tarefas. Você também pode pedir no chat: "lembre que…"</p>
+  <div id="mem-lista"></div>
+  <form id="mem-form"><input id="mem-texto" placeholder="Adicionar (ex.: Minha loja é a Nobre)"><button>+</button></form>
+</div>
+<main>
+  <section class="painel">
+    <div id="chat"><div class="vazio">Diga o que você quer que eu faça.<br>Ex.: "Pesquise o preço de uma scooter elétrica 1000W em 3 lojas e compare."</div></div>
+    <div id="aprovacao">
+      <p>⚠️ <b>O agente quer fazer uma ação que precisa da sua aprovação:</b></p>
+      <p id="aprovacao-txt"></p>
+      <button class="ok" onclick="decidir('aprovar')">Aprovar</button>
+      <button class="nao" onclick="decidir('negar')">Negar</button>
+    </div>
+    <form id="form">
+      <textarea id="texto" placeholder="Escreva a tarefa…"></textarea>
+      <button>Enviar</button>
+    </form>
+  </section>
+  <section class="painel"><div id="tela"><div class="vazio">A tela do navegador do agente aparece aqui.</div></div></section>
+</main>
+<script>
+let tid = localStorage.getItem("tid") || null;
+const $ = id => document.getElementById(id);
+const rotulos = { rodando:"⏳ trabalhando…", aguardando_aprovacao:"✋ esperando sua aprovação", concluida:"✅ concluída", erro:"❌ erro" };
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const texto = $("texto").value.trim();
+  if (!texto) return;
+  $("texto").value = "";
+  const r = await fetch("/api/tarefas", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ texto, thread_id: tid }) });
+  const d = await r.json();
+  if (!r.ok) { alert(d.detail || "Erro"); return; }
+  tid = d.thread_id; localStorage.setItem("tid", tid);
+  atualizar();
+};
+$("texto").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
+$("nova").onclick = () => { tid = null; localStorage.removeItem("tid"); $("chat").innerHTML = '<div class="vazio">Nova tarefa. O que vamos fazer?</div>'; $("tela").innerHTML = '<div class="vazio">A tela do navegador do agente aparece aqui.</div>'; $("status").textContent = "pronto"; $("aprovacao").style.display = "none"; };
+
+async function decidir(decisao) {
+  $("aprovacao").style.display = "none";
+  await fetch(`/api/tarefas/${tid}/decisao`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ decisao }) });
+  atualizar();
+}
+
+let ultimo = "";
+async function atualizar() {
+  if (!tid) return;
+  const r = await fetch(`/api/tarefas/${tid}`);
+  if (!r.ok) return;
+  const d = await r.json();
+  $("status").textContent = rotulos[d.status] + (d.erro ? " – " + d.erro : "");
+  const assinatura = JSON.stringify(d.mensagens);
+  if (assinatura !== ultimo) {
+    ultimo = assinatura;
+    $("chat").innerHTML = "";
+    for (const m of d.mensagens) {
+      const div = document.createElement("div");
+      div.className = "msg " + m.de;
+      div.textContent = m.de === "acao" ? "→ " + m.texto : m.texto;
+      $("chat").appendChild(div);
+    }
+    $("chat").scrollTop = $("chat").scrollHeight;
+  }
+  if (d.pendente) {
+    const a = d.pendente.argumentos || {};
+    $("aprovacao-txt").textContent = a.o_que_vai_acontecer || JSON.stringify(a);
+    $("aprovacao").style.display = "block";
+  } else {
+    $("aprovacao").style.display = "none";
+  }
+  const img = new Image();
+  img.onload = () => { $("tela").innerHTML = ""; $("tela").appendChild(img); };
+  img.src = `/api/tarefas/${tid}/tela?t=${Date.now()}`;
+}
+async function carregarMemoria(itens) {
+  if (!itens) { const r = await fetch("/api/memorias"); itens = (await r.json()).itens; }
+  const lista = $("mem-lista");
+  lista.innerHTML = itens.length ? "" : '<p class="ajuda">Nada guardado ainda.</p>';
+  itens.forEach((t, i) => {
+    const d = document.createElement("div"); d.className = "mem";
+    const sp = document.createElement("span"); sp.textContent = t;
+    const b = document.createElement("button"); b.textContent = "✕"; b.title = "Apagar";
+    b.onclick = async () => { const r = await fetch(`/api/memorias/${i}`, { method:"DELETE" }); carregarMemoria((await r.json()).itens); };
+    d.append(sp, b); lista.appendChild(d);
+  });
+}
+$("btn-mem").onclick = () => { const m = $("memoria"); const abrir = m.style.display !== "block"; m.style.display = abrir ? "block" : "none"; if (abrir) carregarMemoria(); };
+$("mem-form").onsubmit = async e => {
+  e.preventDefault();
+  const texto = $("mem-texto").value.trim(); if (!texto) return;
+  const r = await fetch("/api/memorias", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ texto }) });
+  if (r.ok) { $("mem-texto").value = ""; carregarMemoria((await r.json()).itens); }
+};
+setInterval(atualizar, 2500);
+atualizar();
+</script>
+</body>
+</html>

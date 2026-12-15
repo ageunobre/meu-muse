@@ -1,0 +1,32 @@
+services:
+  banco:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: muse
+      POSTGRES_PASSWORD: muse
+      POSTGRES_DB: muse
+    ports:
+      - "5432:5432"
+    volumes:
+      - banco:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U muse"]
+      interval: 3s
+      retries: 20
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://muse:muse@banco:5432/muse
+      HEADLESS: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./dados:/app/dados
+    depends_on:
+      banco:
+        condition: service_healthy
+
+volumes:
+  banco:
